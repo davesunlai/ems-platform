@@ -175,8 +175,10 @@ class Metric(str, Enum):
     GRIDPROT_VOLTAGE_L1 = "gridprot_voltage_l1"; GRIDPROT_VOLTAGE_L2 = "gridprot_voltage_l2"; GRIDPROT_VOLTAGE_L3 = "gridprot_voltage_l3"
     GRIDPROT_FREQUENCY = "gridprot_frequency"
     GRIDPROT_AVG_L1 = "gridprot_avg_l1"; GRIDPROT_AVG_L2 = "gridprot_avg_l2"; GRIDPROT_AVG_L3 = "gridprot_avg_l3"   # průměr napětí (stupeň U>)
-    GRIDPROT_STATUS = "gridprot_status"            # stavový registr 4 (0 = bez poruchy) — ukládá se při změně
-    GRIDPROT_REG8 = "gridprot_reg8"; GRIDPROT_REG9 = "gridprot_reg9"   # zatím neurčené registry (při změně)
+    GRIDPROT_STATUS = "gridprot_status"            # bitová maska VYBAVENÝCH stupňů (0 = bez poruchy): U< U<< U>> U>>> f< f<< f> U>(10 min) f>> — při změně
+    GRIDPROT_PENDING = "gridprot_pending"          # bitová maska stupňů s hodnotou mimo mez (stejné pořadí) — při změně
+    GRIDPROT_RECONNECT_S = "gridprot_reconnect_s"  # čas do znovupřipojení [s], 0 = neodpočítává — při změně
+    GRIDPROT_TEMP = "gridprot_temp"                # vnitřní teplota ochrany
     # --- Tepelné čerpadlo (Stiebel ISG) ---
     HP_T_OUTDOOR = "hp_t_outdoor"
     HP_T_TANK = "hp_t_tank"                     # reg 508 = „skut. teplota akumulace"
@@ -317,7 +319,7 @@ UNIT_OF: dict[Metric, str] = {
     Metric.EV_MODEL_STATUS: "", Metric.EV_ERROR: "", Metric.EV_TEMP: "°C", Metric.EV_CABLE_LIMIT: "A",
     Metric.GRIDPROT_VOLTAGE_L1: "V", Metric.GRIDPROT_VOLTAGE_L2: "V", Metric.GRIDPROT_VOLTAGE_L3: "V", Metric.GRIDPROT_FREQUENCY: "Hz",
     Metric.GRIDPROT_AVG_L1: "V", Metric.GRIDPROT_AVG_L2: "V", Metric.GRIDPROT_AVG_L3: "V",
-    Metric.GRIDPROT_STATUS: "", Metric.GRIDPROT_REG8: "", Metric.GRIDPROT_REG9: "",
+    Metric.GRIDPROT_STATUS: "", Metric.GRIDPROT_PENDING: "", Metric.GRIDPROT_RECONNECT_S: "s", Metric.GRIDPROT_TEMP: "°C",
 }
 
 

@@ -1138,7 +1138,7 @@ async def tick_inverter_state(state: dict) -> None:
 
 async def _tick_gridprot(state: dict) -> None:
     """v1.14.0: síťová ochrana UF300 — změna stavového registru → provozní událost (s napětím a frekvencí v tu chvíli).
-    gridprot_status se ukládá při změně (+ 1× za hodinu stejná hodnota jako „žiju“ — ta událost nedělá)."""
+    gridprot_status = bitová maska vybavených stupňů; ukládá se při změně (+ 1× za hodinu stejná hodnota jako „žiju“ — ta událost nedělá)."""
     from zoneinfo import ZoneInfo
     from ems.api.db import get_pool
     pool = await get_pool()
@@ -1164,14 +1164,17 @@ async def _tick_gridprot(state: dict) -> None:
                     u = " / ".join(f"{nv[k]:.1f}" for k in ("gridprot_voltage_l1", "gridprot_voltage_l2", "gridprot_voltage_l3") if k in nv)
                     f = f"{nv['gridprot_frequency']:.2f} Hz" if "gridprot_frequency" in nv else "—"
                     back = int(r["value"]) == 0
+                    names = ["U< (podpětí 1)", "U<< (podpětí 2)", "U>> (nadpětí 2)", "U>>> (nadpětí 3)", "f< (podfrekvence 1)",
+                             "f<< (podfrekvence 2)", "f> (nadfrekvence 1)", "U> (nadpětí 1, desetiminutový průměr)", "f>> (nadfrekvence 2)"]
+                    stages = lambda v: ", ".join(n for i, n in enumerate(names) if int(v) >> i & 1) or "žádný"
                     from ems.alerts import db as alerts_db
                     from ems.notify import dispatch as notify_dispatch
                     await alerts_db.record_event(r["locality_id"], "inverter",
                         (f"✅ Síťová ochrana UF300: zpět bez poruchy – {r['name'] or r['device_id']}" if back
-                         else f"⚠ Síťová ochrana UF300: stav {int(prev['value'])} → {int(r['value'])} – {r['name'] or r['device_id']}"),
-                        f"{r['time'].astimezone(tz):%d. %m. %H:%M:%S}: stavový registr ochrany se změnil z {int(prev['value'])} na {int(r['value'])} "
-                        f"(0 = bez poruchy). Napětí L1/L2/L3 {u or '—'} V, frekvence {f}. Při poruše ochrana rozpíná stykač a drží ho "
-                        "rozepnutý, dokud síť není nastavenou dobu v mezích.")
+                         else f"⚠ Síťová ochrana UF300 vybavila: {stages(r['value'])} – {r['name'] or r['device_id']}"),
+                        f"{r['time'].astimezone(tz):%d. %m. %H:%M:%S}: vybavené stupně nyní: {stages(r['value'])} (předtím: {stages(prev['value'])}). "
+                        f"Napětí L1/L2/L3 {u or '—'} V, frekvence {f}. Při poruše ochrana rozpíná stykač; po odeznění ho sepne až po "
+                        "nastavené době znovupřipojení (z výroby 20 minut), kterou ukazuje veličina „čas do připojení“.")
                     await notify_dispatch.notify_new_alerts()
             prev = r
 

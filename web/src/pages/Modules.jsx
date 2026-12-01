@@ -393,7 +393,7 @@ export default function Modules() {
               <label>Modbus adresa ochrany</label>
               <input type="number" min="1" max="247" value={f.device_id} onChange={(e) => setF({ ...f, device_id: e.target.value })} />
             </div>
-            <p className="muted" style={{ fontSize: 11.5, gridColumn: "1 / -1", margin: 0 }}>Vyžaduje EMSBOX a transport „Modbus RTU“, 115200 Bd 8N1 (USB kabel z ochrany do boxu, převodník CH340). Čte napětí tří fází, frekvenci, průměry a stav à 10 s. Jen čtení — nastavení ochrany TERA nemění.</p>
+            <p className="muted" style={{ fontSize: 11.5, gridColumn: "1 / -1", margin: 0 }}>Vyžaduje EMSBOX a transport „Modbus RTU“, 115200 Bd 8N1 (USB kabel z ochrany do boxu, převodník CH340). Čte napětí tří fází, frekvenci, desetiminutové průměry, vybavené stupně a čas do připojení à 10 s. Jen čtení — nastavení ochrany TERA nemění.</p>
           </>)}
           {f.adapter === "uvr_cmi" && (<>
             <div className="field" style={{ marginBottom: 0 }}>
