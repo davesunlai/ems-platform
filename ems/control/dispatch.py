@@ -33,6 +33,8 @@ async def dispatch_command(adapter, action: str, params: dict) -> dict:
     if action == "read_holding":
         regs = await adapter.read_holding(int(p["addr"]), int(p.get("count", 1)))
         return {"addr": int(p["addr"]), "values": regs}
+    if action == "gridprot_read":                      # 🛡 Esit UF300: nastavení + hodiny + historie (jen čtení)
+        return await adapter.read_detail()
     if action == "ev_set":
         t = {k: p[k] for k in ("amp", "psm", "frc", "dwo") if k in p}
         return await adapter.set_target(t, force=bool(p.get("force")))

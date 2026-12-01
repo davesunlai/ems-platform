@@ -99,7 +99,7 @@ async def lifespan(app: FastAPI):
     await db.close_pool()
 
 
-app = FastAPI(title="EMS Platform API", version="1.14.1", lifespan=lifespan)
+app = FastAPI(title="EMS Platform API", version="1.14.2", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -228,6 +228,8 @@ from ems.battest.routes import router as battest_router  # noqa: E402
 app.include_router(battest_router)
 from ems.bms.routes import router as bms_router  # noqa: E402
 app.include_router(bms_router)
+from ems.gridprot.routes import router as gridprot_router  # noqa: E402
+app.include_router(gridprot_router)
 from ems.bms.balance import router as bms_balance_router  # noqa: E402
 app.include_router(bms_balance_router)
 from ems.energyhist.routes import router as energyhist_router  # noqa: E402

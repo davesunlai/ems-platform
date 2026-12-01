@@ -1,4 +1,5 @@
 import BmsCells from "../components/BmsCells";
+import GridProtDetail from "../components/GridProtDetail";
 import { useEffect, useState, useRef } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -309,6 +310,7 @@ function DevicePanel({ id, locality, lastSeen, hidden = [], adapter, control = [
   const [latest, setLatest] = useState(null);
   const [hist, setHist] = useState([]);
   const [chartMetric, setChartMetric] = useState("pv_power");
+  const [gridprot, setGridprot] = useState(false);
   const [win, setWin] = useState(2);   // výchozí 24 h (jednotně se všemi grafy)
   const [offset, setOffset] = useState(0);
   const err = useRef(false);
@@ -383,7 +385,9 @@ function DevicePanel({ id, locality, lastSeen, hidden = [], adapter, control = [
         {locality && <span className="mode-chip" style={{ textTransform: "none" }}>📍 {locality}</span>}
         {mode && <span className="mode-chip">{mode}</span>}
         {!active && <span className="mode-chip" style={{ color: "#e06c75", borderColor: "#e06c75" }}>neaktivní</span>}
+        {adapter === "esit_uf300" && <button className="btn" style={{ marginLeft: "auto", fontWeight: 700 }} onClick={() => setGridprot(true)}>🛡 Detail ochrany</button>}
       </div>
+      {gridprot && <GridProtDetail moduleId={id} name={id} onClose={() => setGridprot(false)} />}
       {!active && (
         <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>
           Žádná čerstvá data{lastSeen ? ` — naposledy ${new Date(lastSeen).toLocaleString("cs-CZ")}` : ""}.

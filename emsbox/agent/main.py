@@ -450,6 +450,12 @@ class Agent:
                 if live and time.monotonic() - self._last_live >= float(self.cfg.get("settings", {}).get("live_s", 5)):
                     self._last_live = time.monotonic()
                     await self.poll_fast(live, method="read_live")
+                # v1.14.2: zařízení s poll_s < 30 (síťová ochrana UF300 à 10 s) čti plným čtením i mezi cykly
+                for d in self.cfg.get("devices", []):
+                    uid, ps = d.get("device_uid"), float(d.get("poll_s") or 30)
+                    if ps < 29 and uid in self.adapters and uid not in fast and time.monotonic() - max(t0, self._last_quick.get(uid, 0.0)) >= ps:
+                        self._last_quick[uid] = time.monotonic()
+                        await self.poll_fast([uid], method="read")
                 # v1.10.10: hlídání provozního stavu měniče à STATE_WATCH_S (1 dotaz; server ukládá jen změnu)
                 if time.monotonic() - self._last_state_watch >= self.STATE_WATCH_S:
                     self._last_state_watch = time.monotonic()
@@ -482,6 +488,7 @@ class Agent:
 
     STATE_WATCH_S = 5.0
     _last_state_watch = 0.0
+    _last_quick: dict = {}
     _last_live = 0.0
 
     def _live_devices(self) -> list[str]:

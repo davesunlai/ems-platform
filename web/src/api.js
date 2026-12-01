@@ -113,6 +113,8 @@ export const api = {
   btCurveClear: (mod) => request(`/api/battery-test/blocks/${encodeURIComponent(mod)}/curve`, { method: "DELETE" }),
   btEnergy: (loc) => request(`/api/battery-test/${loc}/energy`),
   bmsLocality: (loc) => request(`/api/bms/${loc}`),
+  gridprot: (m) => request(`/api/gridprot/${encodeURIComponent(m)}`),
+  gridprotRefresh: (m) => request(`/api/gridprot/${encodeURIComponent(m)}/refresh`, { method: "POST" }),
   bmsLive: (moduleId) => request(`/api/bms/live/${encodeURIComponent(moduleId)}`, { method: "POST" }),
   bmsCellHistory: (m, n, hours) => request(`/api/bms/cell/${encodeURIComponent(m)}/${n}?hours=${hours}`),
   balDefaults: (m) => request(`/api/bms-balance/defaults/${encodeURIComponent(m)}`),
