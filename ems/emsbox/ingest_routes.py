@@ -186,6 +186,12 @@ async def box_command_result(body: CommandResult, box: dict = Depends(box_auth))
     if body.module_id not in mods:
         raise HTTPException(status_code=403, detail="modul nepatří tomuto boxu")
     await control_db.complete(body.id, body.ok, body.result)
+    if body.action in ("gridprot_write", "gridprot_set_clock"):     # 🛡 zápis do síťové ochrany: událost + oznámení + nové načtení
+        try:
+            from ems.gridprot.routes import on_write_result
+            await on_write_result(body.module_id, body.action, body.username, body.ok, body.result)
+        except Exception as exc:
+            logger.warning("gridprot: zpracování výsledku zápisu selhalo: %s", exc)
     if body.ok and body.action in ("ev_set", "ev_release"):      # wallbox za boxem: stav = cíl EMS
         try:
             tgt = (body.result or {}).get("target")

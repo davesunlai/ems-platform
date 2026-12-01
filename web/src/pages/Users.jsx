@@ -128,7 +128,34 @@ export default function Users() {
         </table>
       </div>
       <RolesEditor roles={roles} onChange={load} />
+      <ExtraPerms />
     </main>
+  );
+}
+
+// ---------------- Zvláštní práva: nemá je automaticky žádná role (ani admin), přiděluje se výslovně ----------------
+function ExtraPerms() {
+  const [d, setD] = useState(null), [msg, setMsg] = useState("");
+  const load = () => api.rolePerms().then(setD).catch((e) => setMsg(e.message));
+  useEffect(() => { load(); }, []);
+  if (!d) return null;
+  const toggle = async (role, perm, on) => {
+    const cur = new Set(d.roles[role] || []); on ? cur.add(perm) : cur.delete(perm);
+    if (on && !window.confirm(`Dát roli „${role}“ právo: ${d.catalog[perm]}?\n\nUživatelé s touto rolí budou moci měnit nastavení certifikované ochrany.`)) return;
+    try { setD({ ...d, ...(await api.setRolePerms(role, [...cur])) }); setMsg("Uloženo. Platí hned, bez nového přihlášení."); } catch (e) { setMsg(e.message); }
+  };
+  return (
+    <div className="panel" style={{ marginTop: 22 }}>
+      <h3>Zvláštní práva</h3>
+      <p className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>Citlivé zásahy, které nemá automaticky žádná role, ani admin. Zaškrtni je jen rolím, které je opravdu mají smět.</p>
+      {Object.entries(d.catalog).map(([perm, label]) => (
+        <div key={perm} style={{ marginBottom: 8 }}><b style={{ fontSize: 13.5 }}>🛡 {label}</b>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 4 }}>
+            {d.all_roles.map((r) => <label key={r} style={{ fontSize: 13, display: "flex", gap: 5, alignItems: "center" }}>
+              <input type="checkbox" checked={(d.roles[r] || []).includes(perm)} onChange={(e) => toggle(r, perm, e.target.checked)} /> {r}</label>)}
+          </div></div>))}
+      {msg && <span className="muted" style={{ fontSize: 12 }}>{msg}</span>}
+    </div>
   );
 }
 

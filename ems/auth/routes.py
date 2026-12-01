@@ -315,6 +315,26 @@ async def update_custom_role(name: str, body: RoleIn, _: dict = Depends(require_
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+class RolePermsIn(BaseModel):
+    perms: list[str] = []
+
+
+@router.get("/admin/role-perms")
+async def list_role_perms(_: dict = Depends(require_permission("admin"))):
+    """Zvláštní práva (např. zápis nastavení síťové ochrany) — nemá je automaticky žádná role."""
+    return {**_roles.extras(), "all_roles": list(ROLE_PERMISSIONS) + [r["name"] for r in _roles.list_roles()]}
+
+
+@router.put("/admin/role-perms/{role}")
+async def set_role_perms(role: str, body: RolePermsIn, user: dict = Depends(require_permission("admin"))):
+    try:
+        await _roles.set_extra(role, body.perms)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    logger.warning("Zvláštní práva role %s nastavena na %s (uživatel %s)", role, body.perms, user.get("username"))
+    return _roles.extras()
+
+
 @router.delete("/admin/roles/{name}", status_code=204)
 async def delete_custom_role(name: str, _: dict = Depends(require_permission("admin"))):
     try:

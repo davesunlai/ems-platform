@@ -68,6 +68,63 @@ def decode_params(r: list[int]) -> dict:
     }
 
 
+# kde která upravitelná hodnota leží: klíč stupně → (registr meze, násobitel, registr času, část registru)
+_STAGE_REG = {"U<": (8, 1, 0, "lo"), "U<<": (9, 1, 0, "hi"), "U>": (16, 1, 17, "word"), "U>>": (10, 1, 1, "lo"), "U>>>": (11, 1, 1, "hi"),
+              "f<": (12, 10, 2, "lo"), "f<<": (13, 10, 2, "hi"), "f>": (14, 10, 3, "lo"), "f>>": (19, 10, 3, "hi")}
+# povolené rozsahy (mez od, do, čas do [s]) — užší než rozsah přístroje, aby překlep ochranu nevyřadil
+LIMITS = {"U<": (120, 225, 12.75), "U<<": (60, 225, 12.75), "U>": (235, 290, 600.0), "U>>": (235, 300, 12.75), "U>>>": (235, 320, 12.75),
+          "f<": (45.0, 49.9, 12.75), "f<<": (45.0, 49.9, 12.75), "f>": (50.1, 55.0, 12.75), "f>>": (50.1, 55.0, 12.75)}
+RECONNECT_RANGE = (60.0, 3000.0)
+
+
+def encode_params(raw: list[int], changes: dict) -> list[int]:
+    """Do přečtených registrů 0–23 promítne jen požadované změny; všechny ostatní registry zůstávají bajt po bajtu stejné.
+    changes = {"stages": {"U<": {"limit": 161, "delay_s": 2.7}, …}, "reconnect_s": 1200}"""
+    r = list(raw)
+    for key, ch in ((changes or {}).get("stages") or {}).items():
+        if key not in _STAGE_REG:
+            raise ValueError(f"neznámý stupeň '{key}'")
+        lreg, mult, treg, part = _STAGE_REG[key]
+        if ch.get("limit") is not None:
+            r[lreg] = int(round(float(ch["limit"]) * mult))
+        if ch.get("delay_s") is not None:
+            t = int(round(float(ch["delay_s"]) * 20))
+            if part == "word":
+                r[treg] = t
+            elif not 0 <= t <= 255:
+                raise ValueError(f"{key}: čas vybavení musí být 0–12,75 s")
+            elif part == "lo":
+                r[treg] = (r[treg] & 0xFF00) | t
+            else:
+                r[treg] = (r[treg] & 0x00FF) | (t << 8)
+    if (changes or {}).get("reconnect_s") is not None:
+        r[15] = int(round(float(changes["reconnect_s"]) * 20))
+    if any(not 0 <= v <= 0xFFFF for v in r):
+        raise ValueError("hodnota mimo rozsah registru")
+    return r
+
+
+def validate_params(p: dict) -> list[str]:
+    """Kontrola nastavení před zápisem. Vrací seznam chyb (prázdný = v pořádku)."""
+    err, s = [], {x["key"]: x for x in p["stages"]}
+    for key, (lo, hi, tmax) in LIMITS.items():
+        if not lo <= s[key]["limit"] <= hi:
+            err.append(f"{key}: mez {s[key]['limit']} {s[key]['unit']} je mimo povolený rozsah {lo}–{hi}")
+        if not 0 <= s[key]["delay_s"] <= tmax:
+            err.append(f"{key}: čas vybavení {s[key]['delay_s']} s je mimo rozsah 0–{tmax}")
+    if not s["U<<"]["limit"] <= s["U<"]["limit"]:
+        err.append("U<< musí být nejvýš U<")
+    if not s["U>"]["limit"] <= s["U>>"]["limit"] <= s["U>>>"]["limit"]:
+        err.append("musí platit U> ≤ U>> ≤ U>>>")
+    if not s["f<<"]["limit"] <= s["f<"]["limit"]:
+        err.append("f<< musí být nejvýš f<")
+    if not s["f>"]["limit"] <= s["f>>"]["limit"]:
+        err.append("f> musí být nejvýš f>>")
+    if not RECONNECT_RANGE[0] <= p["reconnect_s"] <= RECONNECT_RANGE[1]:
+        err.append(f"čas znovupřipojení {p['reconnect_s']} s je mimo rozsah {RECONNECT_RANGE[0]:.0f}–{RECONNECT_RANGE[1]:.0f}")
+    return err
+
+
 def decode_event(r: list[int]) -> dict | None:
     """Jeden záznam historie (8 registrů). None = prázdné místo v paměti."""
     t = r[0] | (r[1] << 16)
@@ -141,16 +198,18 @@ class EsitUf300Adapter(TelemetryAdapter):
             ser.reset_input_buffer()
             ser.write(req + _crc(req))
             ser.flush()
-            buf, end = b"", time.monotonic() + 0.6
-            while time.monotonic() < end:
-                chunk = ser.read(64)
-                if chunk:
-                    buf += chunk
-                    if len(buf) >= 5 and len(buf) >= buf[2] + 5:
-                        break
-            if len(buf) < 5 or buf[1] != 0x11 or _crc(buf[:buf[2] + 3]) != buf[buf[2] + 3:buf[2] + 5]:
+            buf, end = b"", time.monotonic() + 0.7
+            while time.monotonic() < end:                # odpověď nemá standardní délkový bajt — sbírej, dokud chodí data
+                n = ser.in_waiting
+                if n:
+                    buf += ser.read(n)
+                    end = max(end, time.monotonic() + 0.08)
+                else:
+                    time.sleep(0.02)
+            if len(buf) < 6 or buf[1] != 0x11 or _crc(buf[:-2]) != buf[-2:]:
+                logger.info("UF300 '%s': identifikace — nečekaná odpověď %s", self.device_id, buf.hex())
                 return None
-            txt = "".join(chr(c) if 32 <= c < 127 else " " for c in buf[3:3 + buf[2]])
+            txt = "".join(chr(c) if 32 <= c < 127 else " " for c in buf[2:-2])
             return " ".join(txt.split()) or None
         except Exception as exc:
             logger.info("UF300 '%s': identifikace nepřečtena: %s", self.device_id, exc)
@@ -192,6 +251,69 @@ class EsitUf300Adapter(TelemetryAdapter):
         out["history"] = events
         out["history_ptr"] = ptr
         return out
+
+    # ---- ZÁPIS (jen na výslovný povel uživatele s právem gridprot_write; běžné čtení nikdy nezapisuje) ----
+    async def write_params(self, changes: dict | None, expected_raw: list[int] | None = None, same: bool = False) -> dict:
+        """Zapíše změnu mezí/časů (funkce 10, registry 0–7 a 8–23 jako program výrobce) a ověří zpětným vyčtením.
+        same=True zapíše přesně to, co přečetl (zkouška cesty zápisu beze změny nastavení)."""
+        return await asyncio.to_thread(self._write_sync, changes or {}, expected_raw, same)
+
+    def _write_sync(self, changes: dict, expected_raw: list[int] | None, same: bool) -> dict:
+        if self._client is None or not getattr(self._client, "connected", False):
+            self._connect_sync()
+        cur = self._hold(0, 8) + self._hold(8, 16)
+        if expected_raw and list(expected_raw) != cur:
+            raise ValueError("nastavení v ochraně se od načtení změnilo — načti ho znovu a úpravu zopakuj")
+        new = encode_params(cur, changes)
+        errs = validate_params(decode_params(new))
+        if errs:
+            raise ValueError("; ".join(errs))
+        out: dict = {"before": cur, "written": new, "changed": new != cur}
+        if new == cur and not same:
+            return {**out, "after": cur, "verified": True, "note": "beze změny — nic se nezapisovalo", "params": decode_params(cur)}
+        try:
+            for addr, vals in ((0, new[:8]), (8, new[8:24])):
+                rr = self._client.write_registers(addr, vals, device_id=self.unit)
+                if rr.isError():
+                    raise IOError(f"zápis registrů {addr}+{len(vals)} ochrana odmítla: {rr}")
+                time.sleep(0.3)
+        except Exception as exc:
+            out["error"] = str(exc)
+        time.sleep(0.3)
+        after = self._hold(0, 8) + self._hold(8, 16)
+        out.update(after=after, verified=(after == new and "error" not in out), params=decode_params(after))
+        logger.warning("UF300 '%s': ZÁPIS nastavení — ověřeno=%s, změna=%s", self.device_id, out["verified"], out["changed"])
+        return out
+
+    async def set_clock(self) -> dict:
+        """Seřídí hodiny ochrany podle času boxu (funkce 10, registry 0x40–0x43)."""
+        return await asyncio.to_thread(self._clock_sync)
+
+    def _clock_sync(self) -> dict:
+        from datetime import datetime, timedelta, timezone
+        if self._client is None or not getattr(self._client, "connected", False):
+            self._connect_sync()
+        rd = lambda c: datetime(c[3], c[2] >> 8, c[2] & 255, c[1] >> 8, c[1] & 255, c[0] >> 8)
+        def now():
+            try:
+                from zoneinfo import ZoneInfo
+                return datetime.now(ZoneInfo("Europe/Prague")).replace(tzinfo=None)
+            except Exception:
+                return (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None)
+        try:
+            before = rd(self._hold(CLOCK_REG, 4)).isoformat(timespec="seconds")
+        except ValueError:
+            before = None
+        n = now()
+        rr = self._client.write_registers(CLOCK_REG, [(n.second << 8) | (n.microsecond // 10000), (n.hour << 8) | n.minute,
+                                                      (n.month << 8) | n.day, n.year], device_id=self.unit)
+        if rr.isError():
+            raise IOError(f"zápis hodin ochrana odmítla: {rr}")
+        time.sleep(0.3)
+        after = rd(self._hold(CLOCK_REG, 4))
+        drift = round((after - now()).total_seconds())
+        logger.warning("UF300 '%s': hodiny seřízeny (%s → %s)", self.device_id, before, after)
+        return {"before": before, "after": after.isoformat(timespec="seconds"), "drift_s": drift, "verified": abs(drift) <= 3}
 
     def _status_bits(self) -> tuple[int, int, int] | None:
         """Stavové bity funkcí 01 (jen čtení): (bajt 0, bajt 1, bajt 2). Starší firmware má jen 16 bitů."""

@@ -75,18 +75,104 @@ function Historie({ data }) {
   </>);
 }
 
-function Nastaveni({ data }) {
+const num = (v) => { const x = Number(String(v).replace(",", ".").trim()); return String(v).trim() === "" || Number.isNaN(x) ? null : x; };
+
+// Úprava nastavení — jen s právem gridprot_write. Zapisuje se rozdíl proti naposledy načtenému stavu; server i box ho znovu ověří.
+function Editor({ moduleId, info, onDone }) {
+  const p = info.data.params, word = info.confirm_word || "ZAPSAT";
+  const init = () => ({ stages: Object.fromEntries(p.stages.map((s) => [s.key, { limit: String(s.limit).replace(".", ","), delay_s: String(s.delay_s).replace(".", ",") }])), reconnect_s: String(p.reconnect_s) });
+  const [d, setD] = useState(init), [confirm, setConfirm] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+  const changes = useMemo(() => {
+    const st = {}; const list = []; const bad = [];
+    for (const s of p.stages) {
+      const lim = num(d.stages[s.key].limit), del = num(d.stages[s.key].delay_s), rng = info.limits?.[s.key];
+      if (lim == null || del == null) { bad.push(`${s.key}: vyplň číslo`); continue; }
+      if (rng && (lim < rng[0] || lim > rng[1])) bad.push(`${s.key}: mez musí být ${cs(rng[0], 1)}–${cs(rng[1], 1)} ${s.unit}`);
+      if (rng && (del < 0 || del > rng[2])) bad.push(`${s.key}: čas musí být 0–${cs(rng[2], 2)} s`);
+      const c = {};
+      if (lim !== s.limit) { c.limit = lim; list.push(`${s.key} mez ${cs(s.limit, s.unit === "Hz" ? 1 : 0)} → ${cs(lim, s.unit === "Hz" ? 1 : 0)} ${s.unit}`); }
+      if (Math.abs(del - s.delay_s) > 1e-9) { c.delay_s = del; list.push(`${s.key} čas vybavení ${cs(s.delay_s, 2)} → ${cs(del, 2)} s`); }
+      if (Object.keys(c).length) st[s.key] = c;
+    }
+    const rec = num(d.reconnect_s), rr = info.reconnect_range; const out = { stages: st };
+    if (rec == null) bad.push("čas znovupřipojení: vyplň číslo");
+    else { if (rr && (rec < rr[0] || rec > rr[1])) bad.push(`čas znovupřipojení musí být ${rr[0]}–${rr[1]} s`);
+      if (rec !== p.reconnect_s) { out.reconnect_s = rec; list.push(`čas znovupřipojení ${cs(p.reconnect_s, 0)} → ${cs(rec, 0)} s`); } }
+    return { body: out, list, bad };
+  }, [d, p, info.limits, info.reconnect_range]);
+  const send = async (same) => {
+    setBusy(true); setMsg("");
+    try { await api.gridprotWrite(moduleId, { changes: same ? {} : changes.body, expected_raw: p.raw, same, confirm }); setConfirm(""); onDone(same ? "Zkouška zápisu odeslána do ochrany." : "Změna odeslána do ochrany, výsledek se ukáže níže."); }
+    catch (e) { setMsg(e.message || "Zápis se nepodařilo odeslat."); }
+    setBusy(false);
+  };
+  const okWord = confirm.trim().toUpperCase() === word;
+  const inp = { width: 78, textAlign: "right", background: "var(--bg)", color: "var(--fg)", border: "1px solid var(--border)", borderRadius: 6, padding: "2px 6px" };
+  const set = (k, f, v) => setD((x) => ({ ...x, stages: { ...x.stages, [k]: { ...x.stages[k], [f]: v } } }));
+  return (<div style={{ border: "1.5px solid var(--amber)", borderRadius: 10, padding: "10px 13px", marginTop: 12 }}>
+    <b>✎ Úprava nastavení ochrany</b>
+    <p style={{ fontSize: 12.5, margin: "4px 0 8px" }}>Meze síťové ochrany určuje smlouva o připojení a pravidla distributora. Za to, že nové hodnoty distributorovi vyhovují, odpovídá ten, kdo je zapisuje. Každý zápis se zaznamená a oznámí.</p>
+    <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+      <thead><tr style={{ textAlign: "left" }}>{["Stupeň", "Mez", "Čas vybavení [s]", "Povoleno"].map((h) => <th key={h} style={{ padding: "3px 9px" }}>{h}</th>)}</tr></thead>
+      <tbody>{p.stages.map((s) => { const rng = info.limits?.[s.key]; const ch = changes.body.stages[s.key]; return (<tr key={s.key}>
+        <td style={{ padding: "3px 9px" }}><b>{s.key}</b> <span className="muted" style={{ fontSize: 11.5 }}>{s.label}</span></td>
+        <td style={{ padding: "3px 9px", whiteSpace: "nowrap" }}><input style={{ ...inp, borderColor: ch?.limit != null ? "var(--amber)" : undefined }} value={d.stages[s.key].limit} onChange={(e) => set(s.key, "limit", e.target.value)} /> {s.unit}</td>
+        <td style={{ padding: "3px 9px" }}><input style={{ ...inp, borderColor: ch?.delay_s != null ? "var(--amber)" : undefined }} value={d.stages[s.key].delay_s} onChange={(e) => set(s.key, "delay_s", e.target.value)} /></td>
+        <td className="muted" style={{ padding: "3px 9px", fontSize: 11.5, whiteSpace: "nowrap" }}>{rng ? `${cs(rng[0], 1)}–${cs(rng[1], 1)} ${s.unit}, do ${cs(rng[2], 2)} s` : ""}</td></tr>); })}
+        <tr><td style={{ padding: "3px 9px" }}><b>Čas znovupřipojení</b></td>
+          <td style={{ padding: "3px 9px", whiteSpace: "nowrap" }}><input style={{ ...inp, borderColor: changes.body.reconnect_s != null ? "var(--amber)" : undefined }} value={d.reconnect_s} onChange={(e) => setD({ ...d, reconnect_s: e.target.value })} /> s</td>
+          <td /><td className="muted" style={{ padding: "3px 9px", fontSize: 11.5 }}>{info.reconnect_range ? `${info.reconnect_range[0]}–${info.reconnect_range[1]} s` : ""}</td></tr>
+      </tbody></table>
+    <div style={{ margin: "10px 0 6px", fontSize: 13 }}>
+      {changes.bad.length > 0 ? <span style={{ color: "var(--red)" }}>{changes.bad.join(" · ")}</span>
+        : changes.list.length ? <><b>Zapíše se:</b> {changes.list.join(" · ")}</> : <span className="muted">Zatím žádná změna. Časy se ukládají po 0,05 s, napětí po 1 V, frekvence po 0,1 Hz.</span>}
+    </div>
+    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <label style={{ fontSize: 13 }}>Pro zápis opiš slovo <b>{word}</b>: <input style={{ ...inp, width: 100, textAlign: "left" }} value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+      <button className="btn primary" disabled={busy || !okWord || !changes.list.length || changes.bad.length > 0 || info.write_pending} onClick={() => send(false)}>Zapsat do ochrany</button>
+      <button className="btn" disabled={busy || !okWord || info.write_pending} title="Zapíše do ochrany přesně to, co v ní teď je. Ověří cestu zápisu, aniž se nastavení změní." onClick={() => send(true)}>🧪 Zkouška zápisu beze změny</button>
+      <button className="btn" disabled={busy} onClick={() => { setD(init()); setMsg(""); }}>Vrátit pole</button>
+    </div>
+    {msg && <div className="error" style={{ marginTop: 6 }}>{msg}</div>}
+  </div>);
+}
+
+function Zapisy({ moduleId, info, onDone }) {
+  const word = info.confirm_word || "ZAPSAT";
+  const restore = async (w) => {
+    const t = window.prompt(`Vrátit nastavení, které v ochraně bylo před zápisem č. ${w.id}?\nPro potvrzení opiš slovo ${word}:`);
+    if (t == null) return;
+    try { await api.gridprotRestore(moduleId, w.id, { confirm: t }); onDone("Vrácení zálohy odesláno do ochrany."); } catch (e) { onDone(e.message || "Nepodařilo se.", true); }
+  };
+  if (!info.writes?.length) return null;
+  return (<div style={{ marginTop: 14 }}><div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Zápisy do ochrany (posledních {info.writes.length})</div>
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, border: "1px solid var(--border)" }}><tbody>
+      {info.writes.map((w) => { const st = w.status === "pending" ? ["⏳ čeká na box", "var(--muted)"] : w.status === "error" ? ["✕ selhalo", "var(--red)"] : w.verified === false ? ["⚠ nesouhlasí", "var(--red)"] : ["✓ ověřeno", "var(--green)"];
+        return (<tr key={w.id} style={{ borderBottom: "1px solid var(--border)" }}>
+          <td style={{ padding: "4px 9px", whiteSpace: "nowrap" }}>{dt(w.created_at)}</td><td style={{ padding: "4px 9px" }}>{w.username || "—"}</td>
+          <td style={{ padding: "4px 9px", color: st[1], fontWeight: 700, whiteSpace: "nowrap" }}>{st[0]}</td>
+          <td style={{ padding: "4px 9px" }}>{w.action === "gridprot_set_clock" ? `Hodiny: ${w.clock?.before ? dt(w.clock.before) : "—"} → ${w.clock?.after ? dt(w.clock.after) : "—"}`
+            : w.diff.length ? w.diff.join(" · ") : w.same ? "zkouška zápisu beze změny" : (w.note || "beze změny")}{w.error ? ` — ${w.error}` : ""}</td>
+          <td style={{ padding: "4px 9px", textAlign: "right" }}>{info.can_write && w.can_restore && <button className="btn" style={{ padding: "1px 8px" }} disabled={info.write_pending} onClick={() => restore(w)}>↶ vrátit stav před</button>}</td></tr>); })}
+    </tbody></table></div>);
+}
+
+function Nastaveni({ moduleId, info, onDone }) {
+  const data = info?.data;
+  const [edit, setEdit] = useState(false);
   if (!data) return <p className="muted">Nastavení zatím nebylo načteno. Použij tlačítko „Načíst z ochrany“.</p>;
   const p = data.params, c = data.clock || {};
+  const clock = async () => { if (!window.confirm("Seřídit hodiny ochrany podle času EMSBOXu?")) return;
+    try { await api.gridprotClock(moduleId); onDone("Seřízení hodin odesláno do ochrany."); } catch (e) { onDone(e.message || "Nepodařilo se.", true); } };
   const Row = ({ l, children }) => <tr style={{ borderBottom: "1px solid var(--border)" }}><td className="muted" style={{ padding: "5px 9px" }}>{l}</td><td style={{ padding: "5px 9px", fontWeight: 600 }}>{children}</td></tr>;
-  return (<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14 }}>
+  return (<><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14 }}>
     <div><div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Stupně ochrany</div>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, border: "1px solid var(--border)" }}>
         <thead><tr style={{ textAlign: "left" }}>{["Stupeň", "Mez", "Čas vybavení"].map((h) => <th key={h} style={{ padding: "5px 9px", borderBottom: "1px solid var(--border)" }}>{h}</th>)}</tr></thead>
         <tbody>{p.stages.map((s) => <tr key={s.key} style={{ borderBottom: "1px solid var(--border)" }}>
           <td style={{ padding: "5px 9px" }}><b>{s.key}</b> <span className="muted" style={{ fontSize: 11.5 }}>{s.label}</span></td>
           <td style={{ padding: "5px 9px", whiteSpace: "nowrap" }}>{cs(s.limit, s.unit === "Hz" ? 1 : 0)} {s.unit}{s.unit === "V" ? ` (${cs((s.limit / 230) * 100, 0)} %)` : ""}</td>
-          <td style={{ padding: "5px 9px", whiteSpace: "nowrap" }}>{cs(s.delay_s, 1)} s</td></tr>)}</tbody>
+          <td style={{ padding: "5px 9px", whiteSpace: "nowrap" }}>{cs(s.delay_s, 2)} s</td></tr>)}</tbody>
       </table></div>
     <div><div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Přístroj</div>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, border: "1px solid var(--border)" }}><tbody>
@@ -96,8 +182,14 @@ function Nastaveni({ data }) {
         <Row l="Hodiny ochrany">{dt(c.device)}</Row>
         <Row l="Odchylka hodin">{c.drift_s == null ? "—" : Math.abs(c.drift_s) < 5 ? "přesné" : `${dur(c.drift_s)} ${c.drift_s > 0 ? "napřed" : "pozadu"}`}</Row>
       </tbody></table>
-      <p className="muted" style={{ fontSize: 11.5 }}>Nastavení je jen ke čtení. Měnit ho lze pouze programem výrobce a podle požadavků distributora.</p></div>
-  </div>);
+      {info.can_write ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+        <button className="btn" disabled={info.write_pending || info.pending} onClick={() => setEdit((e) => !e)}>{edit ? "Zavřít úpravu" : "✎ Upravit nastavení"}</button>
+        <button className="btn" disabled={info.write_pending} onClick={clock}>🕒 Seřídit hodiny</button></div>
+        : <p className="muted" style={{ fontSize: 11.5 }}>Nastavení je jen ke čtení. Měnit ho smí uživatel s právem „Měnit nastavení síťové ochrany“, které přiděluje správce v Uživatelích.</p>}
+      {info.write_pending && <p style={{ fontSize: 12.5, color: "var(--amber)" }}>⏳ Zápis do ochrany právě probíhá…</p>}</div>
+  </div>
+  {edit && info.can_write && <Editor key={info.fetched_at} moduleId={moduleId} info={info} onDone={(m) => { setEdit(false); onDone(m); }} />}
+  <Zapisy moduleId={moduleId} info={info} onDone={onDone} /></>);
 }
 
 export default function GridProtDetail({ moduleId, name, onClose }) {
@@ -130,10 +222,11 @@ export default function GridProtDetail({ moduleId, name, onClose }) {
           <span style={{ marginLeft: "auto", fontSize: 12.5 }} className="muted">{info?.pending ? "⏳ Načítám z ochrany, trvá asi půl minuty…" : info?.fetched_at ? `Historie a nastavení načteny ${dt(info.fetched_at)}` : "Historie a nastavení ještě nebyly načteny"}</span>
           <button className="btn primary" disabled={!!info?.pending} onClick={refresh}>⟳ Načíst z ochrany</button>
         </div>
-        {(msg || info?.error) && <div className="error" style={{ margin: "0 0 10px" }}>{msg || `Poslední načtení selhalo: ${info.error}`}</div>}
+        {msg && <div style={{ margin: "0 0 10px", fontSize: 13 }}>{msg}</div>}
+        {info?.error && <div className="error" style={{ margin: "0 0 10px" }}>Poslední načtení selhalo: {info.error}</div>}
         {tab === "stav" && <Stav m={latest} params={data?.params} />}
         {tab === "historie" && <Historie data={data} />}
-        {tab === "nastaveni" && <Nastaveni data={data} />}
+        {tab === "nastaveni" && <Nastaveni moduleId={moduleId} info={info} onDone={(m) => { setMsg(m); setInfo((i) => ({ ...(i || {}), write_pending: true })); }} />}
       </div>
     </div>
   );
