@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
 
 // 🛡 Detail síťové ochrany (Esit UF300): stav stupňů živě, historie událostí a nastavení z paměti ochrany.
@@ -59,9 +60,9 @@ function Historie({ data }) {
     </div>
     {drift != null && Math.abs(drift) > 90 && <div style={{ border: "1.5px solid var(--amber)", borderRadius: 9, padding: "7px 11px", fontSize: 13, marginBottom: 8 }}>
       Hodiny ochrany jdou o <b>{dur(drift)}</b> {drift > 0 ? "napřed" : "pozadu"}. Časy v tabulce jsou podle hodin ochrany; sloupec „skutečný čas“ je přepočtený.</div>}
-    <div style={{ maxHeight: "52vh", overflow: "auto", border: "1px solid var(--border)", borderRadius: 9 }}>
+    <div style={{ border: "1px solid var(--border)", borderRadius: 9 }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-        <thead><tr style={{ position: "sticky", top: 0, background: "var(--panel, var(--bg))", textAlign: "left" }}>
+        <thead><tr style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--panel, var(--bg))", textAlign: "left" }}>
           {["Čas ochrany", ...(drift != null && Math.abs(drift) > 90 ? ["Skutečný čas"] : []), "Událost", "f [Hz]", "U1 [V]", "U2 [V]", "U3 [V]"].map((h) => <th key={h} style={{ padding: "6px 9px", borderBottom: "1px solid var(--border)" }}>{h}</th>)}</tr></thead>
         <tbody>{rows.map((e, i) => (<tr key={i} style={{ borderBottom: "1px solid var(--border)" }}>
           <td style={{ padding: "4px 9px", whiteSpace: "nowrap" }}>{dt(e.t)}</td>
@@ -195,6 +196,7 @@ function Nastaveni({ moduleId, info, onDone }) {
 export default function GridProtDetail({ moduleId, name, onClose }) {
   const [tab, setTab] = useState("stav");
   const [info, setInfo] = useState(null), [latest, setLatest] = useState(null), [msg, setMsg] = useState("");
+  const [top] = useState(() => window.scrollY + 24);      // okno se otevře tam, kde uživatel právě je, a dál roluje s celou stránkou
   useEffect(() => { const h = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [onClose]);
   useEffect(() => {
     let alive = true;
@@ -210,9 +212,12 @@ export default function GridProtDetail({ moduleId, name, onClose }) {
   };
   const data = info?.data;
   const TABS = [["stav", "Stav"], ["historie", `Historie${data ? ` (${data.history.length})` : ""}`], ["nastaveni", "Nastavení"]];
-  return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,.55)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "5vh 16px", overflow: "auto" }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ width: "min(980px, 100%)", background: "var(--panel, var(--bg))", color: "var(--fg)", border: "1px solid var(--border)", borderRadius: 14, padding: "14px 18px", boxShadow: "0 12px 40px rgba(0,0,0,.5)" }}>
+  // Celé okno leží nad stránkou a nemá vlastní posuvník: dlouhá historie roluje celou stránku (portál do <body>).
+  return createPortal(
+    <>
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,.6)" }} />
+      <div style={{ position: "absolute", top, left: 0, right: 0, zIndex: 301, display: "flex", justifyContent: "center", padding: "0 16px 48px", pointerEvents: "none" }}>
+      <div style={{ pointerEvents: "auto", width: "min(1040px, 100%)", background: "var(--panel, var(--bg))", color: "var(--fg)", border: "1px solid var(--border)", borderRadius: 14, padding: "14px 18px", boxShadow: "0 12px 40px rgba(0,0,0,.5)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <b style={{ fontSize: 18 }}>🛡 Síťová ochrana</b><span className="muted">{name || moduleId}</span>
           <button className="btn" onClick={onClose} style={{ marginLeft: "auto", fontWeight: 700 }}>✕ Zavřít (Esc)</button>
@@ -228,6 +233,6 @@ export default function GridProtDetail({ moduleId, name, onClose }) {
         {tab === "historie" && <Historie data={data} />}
         {tab === "nastaveni" && <Nastaveni moduleId={moduleId} info={info} onDone={(m) => { setMsg(m); setInfo((i) => ({ ...(i || {}), write_pending: true })); }} />}
       </div>
-    </div>
-  );
+      </div>
+    </>, document.body);
 }
