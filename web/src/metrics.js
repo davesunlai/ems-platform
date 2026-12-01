@@ -47,6 +47,9 @@ export const METRIC_LABEL = {
   uvr_o1: "UVR O1 čerpadlo podlaha", uvr_o2: "UVR O2", uvr_o3: "UVR O3 čerpadlo krb", uvr_o4: "UVR O4 čerpadlo radiátory", uvr_o5: "UVR O5",
   uvr_o6: "UVR O6 čerpadlo AKU1↔2", uvr_o7: "UVR O7 spirála GRID", uvr_o8: "UVR O8 spirála WATTr", uvr_o9: "UVR O9 wattrouter LT",
   uvr_d10: "UVR I10 Jablotron topení", uvr_d12: "UVR I12 Jablotron radiátory",
+  gridprot_voltage_l1: "Ochrana napětí L1", gridprot_voltage_l2: "Ochrana napětí L2", gridprot_voltage_l3: "Ochrana napětí L3",
+  gridprot_frequency: "Ochrana frekvence", gridprot_avg_l1: "Ochrana průměr L1", gridprot_avg_l2: "Ochrana průměr L2", gridprot_avg_l3: "Ochrana průměr L3",
+  gridprot_status: "Ochrana stav (0 = bez poruchy)", gridprot_reg8: "Ochrana registr 8 (neurčeno)", gridprot_reg9: "Ochrana registr 9 (neurčeno)",
 };
 
 // název SVG ikony (viz components/Icon.jsx) podle veličiny
@@ -91,6 +94,9 @@ export const METRIC_GROUPS = [
   { id: "tech", label: "Technické / křížové kontroly", icon: "sliders", metrics: [
     "inverter_state", "inverter_fault", "inverter_ac_power", "inverter_current_l1", "inverter_current_l2", "inverter_current_l3",
     "house_load_inv", "battery_power_inv", "backup_load_power"] },
+  { id: "gridprot", label: "🛡 Síťová ochrana (UF300)", icon: "tower", metrics: [
+    "gridprot_voltage_l1", "gridprot_voltage_l2", "gridprot_voltage_l3", "gridprot_frequency",
+    "gridprot_avg_l1", "gridprot_avg_l2", "gridprot_avg_l3", "gridprot_status", "gridprot_reg8", "gridprot_reg9"] },
   { id: "meter", label: "⚡ Elektroměr (CT) po fázích", icon: "tower", metrics: [
     "meter_voltage_l1", "meter_voltage_l2", "meter_voltage_l3", "meter_current_l1", "meter_current_l2", "meter_current_l3",
     "meter_power_l1", "meter_power_l2", "meter_power_l3", "meter_apparent_l1", "meter_apparent_l2", "meter_apparent_l3", "meter_frequency"] },

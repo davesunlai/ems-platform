@@ -1,0 +1,4 @@
+sdileni-dev.inenergie.cz {
+	encode gzip
+	reverse_proxy sdileni_dev_app:80
+}

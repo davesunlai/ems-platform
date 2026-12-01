@@ -1131,8 +1131,49 @@ async def tick_inverter_state(state: dict) -> None:
         logger.debug("tick_inverter_state: %s", exc)
     try:
         await _tick_op_shutdown(state)
+        await _tick_gridprot(state)
     except Exception as exc:
         logger.debug("tick_op_shutdown: %s", exc)
+
+
+async def _tick_gridprot(state: dict) -> None:
+    """v1.14.0: síťová ochrana UF300 — změna stavového registru → provozní událost (s napětím a frekvencí v tu chvíli).
+    gridprot_status se ukládá při změně (+ 1× za hodinu stejná hodnota jako „žiju“ — ta událost nedělá)."""
+    from zoneinfo import ZoneInfo
+    from ems.api.db import get_pool
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """SELECT s.device_id, s.time, s.value, m.locality_id, m.name FROM samples s JOIN modules m ON m.id = s.device_id
+               WHERE s.metric = 'gridprot_status' AND s.time > now() - interval '30 minutes'
+               ORDER BY s.device_id, s.time""")
+        done = state.setdefault("gridprot_done", set())
+        tz = ZoneInfo("Europe/Prague")
+        prev = None
+        for r in rows:
+            if prev is not None and prev["device_id"] == r["device_id"] and int(prev["value"]) != int(r["value"]):
+                key = (r["device_id"], r["time"])
+                if key not in done:
+                    done.add(key)
+                    near = await conn.fetch(
+                        """SELECT DISTINCT ON (metric) metric, value FROM samples WHERE device_id = $1
+                           AND metric = ANY($2::text[]) AND time BETWEEN $3::timestamptz - interval '20 seconds' AND $3::timestamptz + interval '20 seconds'
+                           ORDER BY metric, abs(extract(epoch FROM time - $3::timestamptz))""",
+                        r["device_id"], ["gridprot_voltage_l1", "gridprot_voltage_l2", "gridprot_voltage_l3", "gridprot_frequency"], r["time"])
+                    nv = {x["metric"]: float(x["value"]) for x in near}
+                    u = " / ".join(f"{nv[k]:.1f}" for k in ("gridprot_voltage_l1", "gridprot_voltage_l2", "gridprot_voltage_l3") if k in nv)
+                    f = f"{nv['gridprot_frequency']:.2f} Hz" if "gridprot_frequency" in nv else "—"
+                    back = int(r["value"]) == 0
+                    from ems.alerts import db as alerts_db
+                    from ems.notify import dispatch as notify_dispatch
+                    await alerts_db.record_event(r["locality_id"], "inverter",
+                        (f"✅ Síťová ochrana UF300: zpět bez poruchy – {r['name'] or r['device_id']}" if back
+                         else f"⚠ Síťová ochrana UF300: stav {int(prev['value'])} → {int(r['value'])} – {r['name'] or r['device_id']}"),
+                        f"{r['time'].astimezone(tz):%d. %m. %H:%M:%S}: stavový registr ochrany se změnil z {int(prev['value'])} na {int(r['value'])} "
+                        f"(0 = bez poruchy). Napětí L1/L2/L3 {u or '—'} V, frekvence {f}. Při poruše ochrana rozpíná stykač a drží ho "
+                        "rozepnutý, dokud síť není nastavenou dobu v mezích.")
+                    await notify_dispatch.notify_new_alerts()
+            prev = r
 
 
 async def _tick_op_shutdown(state: dict) -> None:

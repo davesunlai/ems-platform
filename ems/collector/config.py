@@ -47,6 +47,11 @@ def build_adapter(device: Device) -> TelemetryAdapter:
         if "device_id" in params and "unit" not in params:
             params["unit"] = params.pop("device_id")
         return PylontechSc0500Adapter(device_id=device.id, **{k: v for k, v in params.items() if k != "block_idx"})
+    if name == "esit_uf300":
+        from ems.adapters.esit_uf300 import EsitUf300Adapter
+        if "device_id" in params and "unit" not in params:
+            params["unit"] = params.pop("device_id")
+        return EsitUf300Adapter(device_id=device.id, **params)
     if name == "uvr_cmi":
         from ems.adapters.uvr_cmi import UvrCmiAdapter
         return UvrCmiAdapter(device_id=device.id, **params)

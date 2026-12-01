@@ -66,7 +66,7 @@ async def build_config(box_id: int) -> tuple[str, str]:
             "device_type": m.get("device_type") or "generation",
             "transport": tp.get("transport", "modbus_tcp"),
             "params": {**(m.get("params") or {}), **{k: v for k, v in tp.items() if k != "transport"}},
-            "poll_s": tp.get("poll_s", 30),
+            "poll_s": tp.get("poll_s", 10 if m["adapter"] == "esit_uf300" else 30),
         })
     from ems.api.db import get_pool
     pool = await get_pool()

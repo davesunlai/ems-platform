@@ -171,6 +171,12 @@ class Metric(str, Enum):
     UVR_O1 = "uvr_o1"; UVR_O2 = "uvr_o2"; UVR_O3 = "uvr_o3"; UVR_O4 = "uvr_o4"; UVR_O5 = "uvr_o5"   # všechny výstupy UVR (0/1)
     UVR_O6 = "uvr_o6"; UVR_O7 = "uvr_o7"; UVR_O8 = "uvr_o8"; UVR_O9 = "uvr_o9"
     UVR_D10 = "uvr_d10"; UVR_D12 = "uvr_d12"       # digitální vstupy (Jablotron: topení / radiátory)
+    # --- Síťová ochrana FVE (Esit UF300, v1.14.0) — jen čtení ---
+    GRIDPROT_VOLTAGE_L1 = "gridprot_voltage_l1"; GRIDPROT_VOLTAGE_L2 = "gridprot_voltage_l2"; GRIDPROT_VOLTAGE_L3 = "gridprot_voltage_l3"
+    GRIDPROT_FREQUENCY = "gridprot_frequency"
+    GRIDPROT_AVG_L1 = "gridprot_avg_l1"; GRIDPROT_AVG_L2 = "gridprot_avg_l2"; GRIDPROT_AVG_L3 = "gridprot_avg_l3"   # průměr napětí (stupeň U>)
+    GRIDPROT_STATUS = "gridprot_status"            # stavový registr 4 (0 = bez poruchy) — ukládá se při změně
+    GRIDPROT_REG8 = "gridprot_reg8"; GRIDPROT_REG9 = "gridprot_reg9"   # zatím neurčené registry (při změně)
     # --- Tepelné čerpadlo (Stiebel ISG) ---
     HP_T_OUTDOOR = "hp_t_outdoor"
     HP_T_TANK = "hp_t_tank"                     # reg 508 = „skut. teplota akumulace"
@@ -309,6 +315,9 @@ UNIT_OF: dict[Metric, str] = {
     Metric.EV_CAR_STATE: "", Metric.EV_AMP_SET: "A", Metric.EV_AMP_ALLOWED: "A",
     Metric.EV_PHASE_MODE: "", Metric.EV_FORCE: "", Metric.EV_PHASES_ACTIVE: "",
     Metric.EV_MODEL_STATUS: "", Metric.EV_ERROR: "", Metric.EV_TEMP: "°C", Metric.EV_CABLE_LIMIT: "A",
+    Metric.GRIDPROT_VOLTAGE_L1: "V", Metric.GRIDPROT_VOLTAGE_L2: "V", Metric.GRIDPROT_VOLTAGE_L3: "V", Metric.GRIDPROT_FREQUENCY: "Hz",
+    Metric.GRIDPROT_AVG_L1: "V", Metric.GRIDPROT_AVG_L2: "V", Metric.GRIDPROT_AVG_L3: "V",
+    Metric.GRIDPROT_STATUS: "", Metric.GRIDPROT_REG8: "", Metric.GRIDPROT_REG9: "",
 }
 
 

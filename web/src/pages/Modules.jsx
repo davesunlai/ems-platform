@@ -37,7 +37,7 @@ function MpptDiag({ mod, onChanged }) {
   );
 }
 
-const ADAPTERS = ["goodwe", "solis", "stiebel_isg", "uvr_cmi", "goe_charger", "pylontech_sc0500", "mock"];
+const ADAPTERS = ["goodwe", "solis", "stiebel_isg", "uvr_cmi", "goe_charger", "pylontech_sc0500", "esit_uf300", "mock"];
 // který model podporuje který typ zařízení (filtr výběru; mock umí vše — vývoj)
 const ADAPTER_TYPES = {
   solis: ["hybrid"],
@@ -45,6 +45,7 @@ const ADAPTER_TYPES = {
   stiebel_isg: ["heat_pump"],
   uvr_cmi: ["sensor"],
   pylontech_sc0500: ["sensor"],
+  esit_uf300: ["sensor"],
   goe_charger: ["ev_charger"],
   mock: ["hybrid", "generation", "storage", "load", "grid_point", "sensor", "heat_pump"],
 };
@@ -55,6 +56,7 @@ const ADAPTER_LABEL = { stiebel_isg: "Stiebel Eltron HPA-O 13 C Premium (TČ, p�
   uvr_cmi: "UVR16x2 / CMI — teploty AKU (JSON API, read-only)",
   goe_charger: "go-e Charger CORE / PRO — wallbox (HTTP API v2)",
   pylontech_sc0500: "Pylontech SC0500 — BMS bloku H48050, všechny články (RS485 přes EMSBOX, jen čtení)",
+  esit_uf300: "Esit UF300 — síťová ochrana FVE: napětí fází, frekvence, stav (USB přes EMSBOX, jen čtení)",
   mock: "Mock — simulace (bez HW)",
 };
 // kind je interní pozůstatek fázového plánu — v UI se nevolí (schopnosti se odvozují z konfigurace)
@@ -105,6 +107,7 @@ export default function Modules() {
     else if (f.adapter === "uvr_cmi") p = { host: f.host, user: f.cmi_user || "admin", password: f.cmi_pass, node: Number(f.cmi_node || 2) };
     else if (f.adapter === "goe_charger") p = { host: f.host, port: Number(f.port || 80), amp_1f_max: Number(f.amp_1f_max || 16), amp_3f_max: Number(f.amp_3f_max || 32) };
     else if (f.adapter === "pylontech_sc0500") p = { device_id: Number(f.device_id || 1), block_idx: Number(f.block_idx || 1) };
+    else if (f.adapter === "esit_uf300") p = { device_id: Number(f.device_id || 1) };
     if (f.hidden && f.hidden.length) p.hidden_metrics = f.hidden;
     if (f.control && f.control.length) p.control_enabled = f.control;
     return p;
@@ -218,7 +221,8 @@ export default function Modules() {
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Model / zařízení</label>
-            <select value={f.adapter} onChange={(e) => { const a = e.target.value; setF({ ...f, adapter: a, port: a === "solis" || a === "stiebel_isg" ? 502 : a === "goodwe" ? 8899 : f.port }); }}>
+            <select value={f.adapter} onChange={(e) => { const a = e.target.value; setF({ ...f, adapter: a, port: a === "solis" || a === "stiebel_isg" ? 502 : a === "goodwe" ? 8899 : f.port,
+              ...(a === "esit_uf300" ? { transport: "modbus_rtu", baudrate: 115200, parity: "N", stopbits: 1, bytesize: 8 } : {}) }); }}>
               {modelsForType(f.device_type).map((a) => <option key={a} value={a}>{ADAPTER_LABEL[a] || a}</option>)}
               {modelsForType(f.device_type).length === 0 &&
                 <option value={f.adapter}>— pro tento typ zatím žádný podporovaný model —</option>}
@@ -383,6 +387,13 @@ export default function Modules() {
               </select>
             </div>
             <p className="muted" style={{ fontSize: 11.5, gridColumn: "1 / -1", margin: 0 }}>Vyžaduje EMSBOX a transport „Modbus RTU (RS485 kabel)“, 9600 Bd 8N1. Port zadej jako /dev/serial/by-id/… (vlastní převodník pro každý blok). Jen čtení.</p>
+          </>)}
+          {f.adapter === "esit_uf300" && (<>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>Modbus adresa ochrany</label>
+              <input type="number" min="1" max="247" value={f.device_id} onChange={(e) => setF({ ...f, device_id: e.target.value })} />
+            </div>
+            <p className="muted" style={{ fontSize: 11.5, gridColumn: "1 / -1", margin: 0 }}>Vyžaduje EMSBOX a transport „Modbus RTU“, 115200 Bd 8N1 (USB kabel z ochrany do boxu, převodník CH340). Čte napětí tří fází, frekvenci, průměry a stav à 10 s. Jen čtení — nastavení ochrany TERA nemění.</p>
           </>)}
           {f.adapter === "uvr_cmi" && (<>
             <div className="field" style={{ marginBottom: 0 }}>

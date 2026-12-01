@@ -37,13 +37,14 @@ SLOW_METRICS = frozenset(
     + [f"energy_{k}_{p}" for k in ("bat_charge", "bat_discharge", "import", "export", "load") for p in ("today", "total")]
     + [f"backup_{k}_l{n}" for k in ("voltage", "current") for n in (1, 2, 3)]
     + [f"meter_{k}_l{n}" for k in ("voltage", "current", "power", "apparent") for n in (1, 2, 3)] + ["meter_frequency"]
-    + ["bms_cell_nmax", "bms_cell_nmin", "bms_cell_delta_mv", "bms_temp_min"])   # bms_cell_vmax/vmin a bms_temp_max plným tempem — pojistky testu baterie
+    + ["bms_cell_nmax", "bms_cell_nmin", "bms_cell_delta_mv", "bms_temp_min"]
+    + ["gridprot_avg_l1", "gridprot_avg_l2", "gridprot_avg_l3"])   # bms_cell_vmax/vmin a bms_temp_max plným tempem — pojistky testu baterie
 SLOW_INTERVAL_S = 60
 _last_slow: dict[tuple[str, str], float] = {}
 
 
 # Veličiny ukládané JEN PŘI ZMĚNĚ (+ 1× za hodinu jako „žiju“): stavová slova, která se čtou často, ale mění zřídka.
-CHANGE_METRICS = frozenset(["inverter_op_status"])
+CHANGE_METRICS = frozenset(["inverter_op_status", "gridprot_status", "gridprot_reg8", "gridprot_reg9"])
 CHANGE_HEARTBEAT_S = 3600
 _last_change: dict[tuple[str, str], tuple[float, float]] = {}
 

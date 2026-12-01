@@ -44,7 +44,10 @@ docker build -f emsbox/Dockerfile -t teraems/emsbox-agent .
 #    až po připojení převodníku — bez něj poběží localui a párování)
 docker rm -f emsbox 2>/dev/null || true
 DEV_ARG=""
-BYID=$(ls /dev/serial/by-id/ 2>/dev/null | head -1 || true)
+# v1.14.0: starý alias /dev/ttyUSB0 v kontejneru = převodník, který je ttyUSB0 i na hostu (dřív „první podle abecedy“ —
+# po přidání převodníku CH340 by alias přeskočil na něj). Moduly mají používat cestu /dev/serial/by-id/…
+BYID=$(for D in /dev/serial/by-id/*; do [ "$(readlink -f "$D" 2>/dev/null)" = /dev/ttyUSB0 ] && basename "$D"; done | head -1)
+[ -z "$BYID" ] && BYID=$(ls /dev/serial/by-id/ 2>/dev/null | head -1 || true)
 [ -n "$BYID" ] && DEV_ARG="--device /dev/serial/by-id/$BYID:/dev/ttyUSB0"
 # v1.11.0: každý RS485 převodník navíc pod svou by-id cestou (druhý převodník pro BMS apod.)
 for D in /dev/serial/by-id/*; do [ -e "$D" ] && DEV_ARG="$DEV_ARG --device $D:$D"; done
@@ -64,7 +67,10 @@ cd /opt/emsbox && git pull
 docker build -f emsbox/Dockerfile -t teraems/emsbox-agent .
 docker rm -f emsbox 2>/dev/null || true
 DEV_ARG=""
-BYID=$(ls /dev/serial/by-id/ 2>/dev/null | head -1 || true)
+# v1.14.0: starý alias /dev/ttyUSB0 v kontejneru = převodník, který je ttyUSB0 i na hostu (dřív „první podle abecedy“ —
+# po přidání převodníku CH340 by alias přeskočil na něj). Moduly mají používat cestu /dev/serial/by-id/…
+BYID=$(for D in /dev/serial/by-id/*; do [ "$(readlink -f "$D" 2>/dev/null)" = /dev/ttyUSB0 ] && basename "$D"; done | head -1)
+[ -z "$BYID" ] && BYID=$(ls /dev/serial/by-id/ 2>/dev/null | head -1 || true)
 [ -n "$BYID" ] && DEV_ARG="--device /dev/serial/by-id/$BYID:/dev/ttyUSB0"
 # v1.11.0: každý RS485 převodník navíc pod svou by-id cestou (druhý převodník pro BMS apod.)
 for D in /dev/serial/by-id/*; do [ -e "$D" ] && DEV_ARG="$DEV_ARG --device $D:$D"; done
