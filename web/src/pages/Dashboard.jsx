@@ -1,6 +1,6 @@
 import BmsCells from "../components/BmsCells";
 import GridProtDetail from "../components/GridProtDetail";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, createContext, useContext } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { EvPanel, EV_CAR } from "../components/EvPanel";
@@ -306,17 +306,53 @@ function MpptChart({ id, present }) {
   );
 }
 
+// v1.15.3: co má uživatel na úvodní stránce rozbalené. Výchozí je VŠE sbalené; rozbalené klíče se ukládají k účtu
+// (ui_prefs.dash_open), takže stav drží napříč zařízeními a prohlížeči.
+const FoldCtx = createContext(null);
+function useFold() {
+  const ctx = useContext(FoldCtx);
+  const [local, setLocal] = useState({});
+  return ctx || { open: local, toggle: (k) => setLocal((o) => ({ ...o, [k]: !o[k] })), setMany: (m) => setLocal((o) => ({ ...o, ...m })) };
+}
+function FoldProvider({ children }) {
+  const [open, setOpen] = useState(null);            // null = ještě se načítá z účtu
+  const timer = useRef(null);
+  useEffect(() => { api.getPrefs().then((r) => setOpen(r.prefs?.dash_open || {})).catch(() => setOpen({})); }, []);
+  const save = (next) => {
+    setOpen(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => { api.setPrefs({ dash_open: Object.fromEntries(Object.entries(next).filter(([, v]) => v)) }).catch(() => {}); }, 500);
+  };
+  if (open === null) return <p className="muted">Načítám rozložení…</p>;
+  return <FoldCtx.Provider value={{ open, toggle: (k) => save({ ...open, [k]: !open[k] }), setMany: (m) => save({ ...open, ...m }) }}>{children}</FoldCtx.Provider>;
+}
+// Sbalovací oblast úvodní stránky: výrazná lišta s názvem; obsah se vykreslí (a začne načítat data) až po rozbalení.
+function Fold({ k, title, note, children }) {
+  const { open, toggle } = useFold();
+  const isOpen = !!open[k];
+  return (
+    <div style={{ margin: "10px 0" }}>
+      <button type="button" className="group-toggle section" aria-expanded={isOpen} onClick={() => toggle(k)} title={isOpen ? "Sbalit" : "Rozbalit"}>
+        <span className="group-toggle-arrow">{isOpen ? "▾" : "▸"}</span>
+        <span>{title}</span>
+        {note && <span className="group-toggle-count">{note}</span>}
+        <span className="group-toggle-act" style={note ? undefined : { marginLeft: "auto" }}>{isOpen ? "Sbalit" : "Rozbalit"}</span>
+      </button>
+      {isOpen && <div style={{ marginTop: 8 }}>{children}</div>}
+    </div>
+  );
+}
+
 function DevicePanel({ id, locality, lastSeen, hidden = [], adapter, control = [] }) {
   const [latest, setLatest] = useState(null);
   const [hist, setHist] = useState([]);
   const [chartMetric, setChartMetric] = useState("pv_power");
   const [gridprot, setGridprot] = useState(false);
-  // v1.15.2: skupiny boxíků jsou výchozí sbalené; co si uživatel rozbalí, pamatuje si tento prohlížeč (po zařízeních)
-  const OPEN_KEY = `ems_dash_open_${id}`;
-  const [open, setOpen] = useState(() => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}") || {}; } catch (e) { return {}; } });
-  const saveOpen = (o) => { setOpen(o); try { localStorage.setItem(OPEN_KEY, JSON.stringify(o)); } catch (e) { /* bez úložiště jen do zavření stránky */ } };
-  const toggleGroup = (gid) => saveOpen({ ...open, [gid]: !open[gid] });
-  const setAllOpen = (v) => saveOpen(Object.fromEntries(groups.map((g) => [g.id, v])));
+  // skupiny boxíků: výchozí sbalené, stav se ukládá k účtu uživatele (v1.15.3; klíč „dev:<zařízení>:<skupina>“)
+  const fold = useFold();
+  const gk = (gid) => `dev:${id}:${gid}`;
+  const toggleGroup = (gid) => fold.toggle(gk(gid));
+  const setAllOpen = (v) => fold.setMany(Object.fromEntries(groups.map((g) => [gk(g.id), v])));
   const [win, setWin] = useState(2);   // výchozí 24 h (jednotně se všemi grafy)
   const [offset, setOffset] = useState(0);
   const err = useRef(false);
@@ -416,7 +452,7 @@ function DevicePanel({ id, locality, lastSeen, hidden = [], adapter, control = [
           <button className="btn" style={{ padding: "2px 10px", fontSize: 12.5 }} onClick={() => setAllOpen(false)}>▸ sbalit vše</button>
         </div>
       )}
-      {groups.map((g) => { const isOpen = !!open[g.id]; return (
+      {groups.map((g) => { const isOpen = !!fold.open[gk(g.id)]; return (
         <div key={g.id} style={{ marginBottom: 8 }}>
           <button type="button" className="group-toggle" aria-expanded={isOpen} onClick={() => toggleGroup(g.id)}
                   title={isOpen ? "Sbalit skupinu" : "Rozbalit skupinu"}>
@@ -1509,6 +1545,8 @@ function LocalitySection({ name, devs, open, onToggle }) {
     if (!locId) return;
     api.getPrefs().then((r) => setPinned(!!(r.prefs?.flow_pinned || {})[locId])).catch(() => {});
   }, [locId]);
+  const fk = `loc:${locId || name}`;                                        // klíč sbalovacích oblastí této lokality
+  const hasBattery = devs.some((d) => d.adapter === "solis" || d.adapter === "pylontech_sc0500");
   const togglePin = (v) => {
     setPinned(v);
     api.getPrefs().then((r) => {
@@ -1536,20 +1574,23 @@ function LocalitySection({ name, devs, open, onToggle }) {
       </h2>
       {vis("dash:banners") && <ControlBanners deviceIds={ids} localityId={locId} />}
       {vis("dash:flow") && flow && locId && !pinned && <EnergyFlow locId={locId} deviceIds={ids} name={name} onClose={() => setFlow(false)} />}
-      {vis("dash:flow") && pinned && locId && <EnergyFlow inline locId={locId} deviceIds={ids} name={name} onClose={() => {}} />}
-      {vis("dash:stats") && <LocalityNow deviceIds={ids} localityId={locId} />}
+      {vis("dash:flow") && pinned && locId && (
+        <Fold k={`${fk}:flow`} title="⚡ Schéma toku energie"><EnergyFlow inline locId={locId} deviceIds={ids} name={name} onClose={() => {}} /></Fold>)}
+      {vis("dash:stats") && <Fold k={`${fk}:stats`} title="📊 Právě teď" note="spotřeba · FVE · baterie · síť"><LocalityNow deviceIds={ids} localityId={locId} /></Fold>}
       {open && (<>
-        {vis("dash:chart") && <LocalityChart deviceIds={ids} />}
-        {vis("dash:cells") && <CellsBlock deviceIds={ids} devs={devs} localityId={locId} />}
-        {locId && (
-          <div className="card" style={{ marginTop: 14 }}>
-            <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Predikce 24–48 h</h3>
-            {vis("dash:forecast") && <ForecastChart localityId={locId} />}
-          </div>
+        {vis("dash:chart") && <Fold k={`${fk}:chart`} title="📈 Souhrn lokality" note="graf"><LocalityChart deviceIds={ids} /></Fold>}
+        {vis("dash:cells") && hasBattery && <Fold k={`${fk}:cells`} title="🔋 Články baterie (BMS)"><CellsBlock deviceIds={ids} devs={devs} localityId={locId} /></Fold>}
+        {vis("dash:forecast") && locId && (
+          <Fold k={`${fk}:forecast`} title="🔮 Predikce 24–48 h">
+            <div className="card"><ForecastChart localityId={locId} /></div>
+          </Fold>
         )}
-        {vis("dash:temp") && locId && <TempChart localityId={locId} deviceIds={ids} />}
-        {vis("dash:devices") && devs.map((d) => <DevicePanel key={d.device_id} id={d.device_id} locality={d.locality} lastSeen={d.last_seen} hidden={d.hidden_metrics || []} adapter={d.adapter} control={d.control_enabled || []} />)}
-        {vis("dash:billing") && locId && <BillingTable localityId={locId} />}
+        {vis("dash:temp") && locId && <Fold k={`${fk}:temp`} title="🌡 Teploty"><TempChart localityId={locId} deviceIds={ids} /></Fold>}
+        {vis("dash:devices") && devs.map((d) => (
+          <Fold key={d.device_id} k={`dev:${d.device_id}`} title={`🔌 ${d.device_id}`} note={d.adapter || "zařízení"}>
+            <DevicePanel id={d.device_id} locality={d.locality} lastSeen={d.last_seen} hidden={d.hidden_metrics || []} adapter={d.adapter} control={d.control_enabled || []} />
+          </Fold>))}
+        {vis("dash:billing") && locId && <Fold k={`${fk}:billing`} title="💰 Vyúčtování"><BillingTable localityId={locId} /></Fold>}
       </>)}
     </section>
   );
@@ -1825,9 +1866,11 @@ export default function Dashboard() {
           {names.length} lokalit — klikem na název lokalitu sbalíš / rozbalíš.
         </p>
       )}
-      {names.map((n) => (
-        <LocalitySection key={n} name={n} devs={groups[n]} open={isOpen(n)} onToggle={() => toggle(n)} />
-      ))}
+      <FoldProvider>
+        {names.map((n) => (
+          <LocalitySection key={n} name={n} devs={groups[n]} open={isOpen(n)} onToggle={() => toggle(n)} />
+        ))}
+      </FoldProvider>
     </main>
   );
 }
