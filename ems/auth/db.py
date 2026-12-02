@@ -34,6 +34,8 @@ async def ensure_schema() -> None:
         await conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_custom JSONB")
         await conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_saved JSONB")
         await conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ui_prefs JSONB")
+        # v1.15.2: tokeny vydané před tímto okamžikem neplatí (změna hesla, odhlášení všech zařízení)
+        await conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS tokens_valid_from TIMESTAMPTZ")
         await conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email BOOLEAN NOT NULL DEFAULT TRUE")
         await conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_browser BOOLEAN NOT NULL DEFAULT TRUE")
         await conn.execute(
@@ -133,6 +135,7 @@ async def update_user(user_id: int, *, password: str | None = None, role: str | 
     sets, args = [], []
     if password is not None:
         args.append(hash_password(password)); sets.append(f"password_hash = ${len(args)}")
+        sets.append("tokens_valid_from = date_trunc('second', now())")
     if role is not None:
         args.append(role); sets.append(f"role = ${len(args)}")
     if active is not None:
@@ -200,11 +203,26 @@ async def set_theme(user_id: int, theme: str, custom: dict | None, saved=None) -
                 theme, _json.dumps(custom) if custom is not None else None, _json.dumps(saved), user_id)
 
 
+async def revoke_tokens(user_id: int) -> None:
+    """Odhlásí všechna zařízení uživatele: tokeny vydané do této chvíle přestanou platit."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE users SET tokens_valid_from = date_trunc('second', now()) WHERE id = $1", user_id)
+
+
+async def token_states() -> dict:
+    """username → (aktivní, role, od kdy platí tokeny [epocha]) — pro ověřování dlouhých tokenů (deps, cache 20 s)."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT username, active, role, EXTRACT(EPOCH FROM tokens_valid_from) AS vf FROM users")
+    return {r["username"]: (bool(r["active"]), r["role"], float(r["vf"]) if r["vf"] is not None else 0.0) for r in rows}
+
+
 async def set_password(user_id: int, password: str) -> bool:
     pool = await get_pool()
     async with pool.acquire() as conn:
         res = await conn.execute(
-            "UPDATE users SET password_hash = $1 WHERE id = $2",
+            "UPDATE users SET password_hash = $1, tokens_valid_from = date_trunc('second', now()) WHERE id = $2",
             hash_password(password), user_id,
         )
     return res.endswith("1")

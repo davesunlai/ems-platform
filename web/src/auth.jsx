@@ -17,6 +17,16 @@ export function AuthProvider({ children }) {
     api.me().then((u) => { setUser(u); if (u) applyTheme(u.theme, u.theme_custom, u.theme_saved); }).catch(() => clearToken()).finally(() => setLoading(false));
   }, []);
 
+  // v1.15.2: přihlášení drží, dokud se uživatel neodhlásí — token si web sám obnovuje (při otevření a pak po 12 h).
+  // Chyba sítě nic nemaže; odhlásí jen skutečné odmítnutí serverem (401 řeší api.js).
+  useEffect(() => {
+    if (!user) return undefined;
+    const renew = () => { if (getToken()) api.renewToken().then((r) => { if (r?.access_token) setToken(r.access_token); }).catch(() => {}); };
+    renew();
+    const t = setInterval(renew, 12 * 3600 * 1000);
+    return () => clearInterval(t);
+  }, [user?.username]);
+
   const login = async (username, password) => {
     const res = await api.login(username, password);
     setToken(res.access_token);

@@ -20,6 +20,7 @@ from .models import (
     ROLE_PERMISSIONS, Token, UserCreate, UserOut, UserUpdate,
 )
 from .security import create_token, verify_password
+from .deps import invalidate_states as _invalidate_states
 
 logger = logging.getLogger("ems.auth")
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -134,6 +135,8 @@ async def change_password(body: ChangePasswordRequest, user: dict = Depends(get_
     if len(body.new_password) < 6:
         raise HTTPException(status_code=400, detail="Nové heslo musí mít aspoň 6 znaků")
     await db.set_password(full["id"], body.new_password)
+    _invalidate_states()
+    new_token = create_token(full["username"], full["role"])      # toto zařízení zůstává přihlášené, ostatní ne
     if full.get("email") and smtp_configured():
         try:
             await send_email(full["email"], "EMS — heslo bylo změněno",
@@ -142,7 +145,25 @@ async def change_password(body: ChangePasswordRequest, user: dict = Depends(get_
                              f"kontaktujte správce.\n")
         except Exception as exc:
             logger.warning("Notifikace o změně hesla selhala: %s", exc)
-    return {"detail": "Heslo změněno"}
+    return {"detail": "Heslo změněno", "access_token": new_token}
+
+
+@router.post("/auth/renew")
+async def renew_token(user: dict = Depends(get_current_user)):
+    """Prodlouží přihlášení: nový token s plnou platností. Web ho volá při otevření a pak průběžně."""
+    return {"access_token": create_token(user["username"], user["role"]), "role": user["role"],
+            "permissions": sorted(user["permissions"]), "hidden": _roles.hidden_for(user["role"])}
+
+
+@router.post("/auth/logout-all")
+async def logout_all(user: dict = Depends(get_current_user)):
+    """Odhlásí všechna zařízení (i toto): dosud vydané tokeny přestanou platit."""
+    full = await db.get_user(user["username"])
+    if not full:
+        raise HTTPException(status_code=404, detail="Uživatel nenalezen")
+    await db.revoke_tokens(full["id"])
+    _invalidate_states()
+    return {"detail": "Všechna zařízení odhlášena"}
 
 
 @router.post("/auth/forgot-password")
@@ -184,6 +205,7 @@ async def reset_password(body: ResetPasswordRequest):
     if len(body.new_password) < 6:
         raise HTTPException(status_code=400, detail="Nové heslo musí mít aspoň 6 znaků")
     await db.set_password(rec["user_id"], body.new_password)
+    _invalidate_states()
     await db.delete_reset(_hash_token(body.token))
     return {"detail": "Heslo nastaveno, můžete se přihlásit."}
 
@@ -274,6 +296,7 @@ async def patch_user(user_id: int, body: UserUpdate, _: dict = Depends(require_p
         phone=body.phone if "phone" in sent else None,
         note=body.note if "note" in sent else None,
     )
+    _invalidate_states()
     if not updated:
         raise HTTPException(status_code=404, detail="Uživatel nenalezen nebo nic ke změně")
     return updated
@@ -281,6 +304,7 @@ async def patch_user(user_id: int, body: UserUpdate, _: dict = Depends(require_p
 
 @router.delete("/admin/users/{user_id}", status_code=204)
 async def remove_user(user_id: int, _: dict = Depends(require_permission("admin"))):
+    _invalidate_states()
     if not await db.delete_user(user_id):
         raise HTTPException(status_code=404, detail="Uživatel nenalezen")
 

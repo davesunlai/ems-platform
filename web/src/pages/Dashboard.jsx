@@ -311,6 +311,12 @@ function DevicePanel({ id, locality, lastSeen, hidden = [], adapter, control = [
   const [hist, setHist] = useState([]);
   const [chartMetric, setChartMetric] = useState("pv_power");
   const [gridprot, setGridprot] = useState(false);
+  // v1.15.2: skupiny boxíků jsou výchozí sbalené; co si uživatel rozbalí, pamatuje si tento prohlížeč (po zařízeních)
+  const OPEN_KEY = `ems_dash_open_${id}`;
+  const [open, setOpen] = useState(() => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}") || {}; } catch (e) { return {}; } });
+  const saveOpen = (o) => { setOpen(o); try { localStorage.setItem(OPEN_KEY, JSON.stringify(o)); } catch (e) { /* bez úložiště jen do zavření stránky */ } };
+  const toggleGroup = (gid) => saveOpen({ ...open, [gid]: !open[gid] });
+  const setAllOpen = (v) => saveOpen(Object.fromEntries(groups.map((g) => [g.id, v])));
   const [win, setWin] = useState(2);   // výchozí 24 h (jednotně se všemi grafy)
   const [offset, setOffset] = useState(0);
   const err = useRef(false);
@@ -404,18 +410,29 @@ function DevicePanel({ id, locality, lastSeen, hidden = [], adapter, control = [
           })()}
         </div>
       )}
-      {groups.map((g) => (
-        <div key={g.id} style={{ marginBottom: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600,
-                        letterSpacing: 0.4, opacity: 0.55, margin: "8px 2px 4px" }}>
-            <Icon name={g.icon} size={13} /> {g.label}
-          </div>
-          <div className="cards">
-            {g.items.map(renderCard)}
-          </div>
-          {g.id === "mppt" && <MpptChart id={id} present={present} />}
+      {groups.length > 1 && (
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", margin: "0 0 6px" }}>
+          <button className="btn" style={{ padding: "2px 10px", fontSize: 12.5 }} onClick={() => setAllOpen(true)}>▾ rozbalit vše</button>
+          <button className="btn" style={{ padding: "2px 10px", fontSize: 12.5 }} onClick={() => setAllOpen(false)}>▸ sbalit vše</button>
         </div>
-      ))}
+      )}
+      {groups.map((g) => { const isOpen = !!open[g.id]; return (
+        <div key={g.id} style={{ marginBottom: 8 }}>
+          <button type="button" className="group-toggle" aria-expanded={isOpen} onClick={() => toggleGroup(g.id)}
+                  title={isOpen ? "Sbalit skupinu" : "Rozbalit skupinu"}>
+            <span className="group-toggle-arrow">{isOpen ? "▾" : "▸"}</span>
+            <Icon name={g.icon} size={16} /> <span>{g.label}</span>
+            <span className="group-toggle-count">{g.items.length} {g.items.length === 1 ? "hodnota" : g.items.length < 5 ? "hodnoty" : "hodnot"}</span>
+            <span className="group-toggle-act">{isOpen ? "Sbalit" : "Rozbalit"}</span>
+          </button>
+          {isOpen && <>
+            <div className="cards" style={{ marginTop: 8 }}>
+              {g.items.map(renderCard)}
+            </div>
+            {g.id === "mppt" && <MpptChart id={id} present={present} />}
+          </>}
+        </div>
+      ); })}
       {active && (
       <div className="chart-wrap">
         <div className="chart-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>

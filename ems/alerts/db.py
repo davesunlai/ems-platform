@@ -35,6 +35,23 @@ async def record_event(locality_id, kind: str, title: str, detail: str = "") -> 
             int(locality_id), kind, title, detail)
 
 
+_dedupe_ready = False
+
+
+async def claim_event(key: str) -> bool:
+    """True jen poprvé pro daný klíč — i po restartu procesu (v1.15.2). Detektory událostí si dřív pamatovaly
+    zpracované úseky jen v paměti, takže každý restart kolektoru zapsal tutéž událost znovu."""
+    global _dedupe_ready
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not _dedupe_ready:
+            await conn.execute("CREATE TABLE IF NOT EXISTS event_dedupe (key TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+            await conn.execute("DELETE FROM event_dedupe WHERE created_at < now() - interval '14 days'")
+            _dedupe_ready = True
+        row = await conn.fetchval("INSERT INTO event_dedupe (key) VALUES ($1) ON CONFLICT (key) DO NOTHING RETURNING key", key)
+    return row is not None
+
+
 async def recent_events(locality_ids: list[int]) -> list[dict]:
     if not locality_ids:
         return []

@@ -1153,8 +1153,8 @@ async def _tick_gridprot(state: dict) -> None:
         for r in rows:
             if prev is not None and prev["device_id"] == r["device_id"] and int(prev["value"]) != int(r["value"]):
                 key = (r["device_id"], r["time"])
-                if key not in done:
-                    done.add(key)
+                from ems.alerts import db as _adb
+                if key not in done and (done.add(key) or await _adb.claim_event(f"gridprot|{r['device_id']}|{r['time'].isoformat()}")):
                     near = await conn.fetch(
                         """SELECT DISTINCT ON (metric) metric, value FROM samples WHERE device_id = $1
                            AND metric = ANY($2::text[]) AND time BETWEEN $3::timestamptz - interval '20 seconds' AND $3::timestamptz + interval '20 seconds'
@@ -1203,16 +1203,16 @@ async def _tick_op_shutdown(state: dict) -> None:
                 start = r
             elif start is not None and (v & 1) and not (v & 6):
                 key = (dev, start["time"])
-                if key not in done:
-                    done.add(key)
+                from ems.alerts import db as alerts_db
+                if key not in done and (done.add(key) or await alerts_db.claim_event(f"opshut|{dev}|{start['time'].isoformat()}")):
                     secs = (r["time"] - start["time"]).total_seconds()
-                    from ems.alerts import db as alerts_db
                     from ems.notify import dispatch as notify_dispatch
                     await alerts_db.record_event(start["locality_id"], "inverter",
                         f"⚠ Solis: řízené vypnutí měniče {secs:.0f} s – {dev}",
                         f"{start['time'].astimezone(tz):%d. %m. %H:%M:%S} → {r['time'].astimezone(tz):%H:%M:%S}: provozní stav 33121 hlásil "
                         "„control shutdown“ (bit 2) a pak inicializaci. Výstup měniče včetně ZÁLOHY byl po tu dobu bez napětí; "
-                        "síť přitom může být v pořádku a alarm nevzniká. Povel přichází zvenčí (dálkové vypnutí / HDO vstup) nebo jde o restart měniče.")
+                        "síť přitom může být v pořádku a alarm nevzniká. Bývá to vlastní přepnutí měniče (na pilotu denně při ranním náběhu panelů "
+                        "kolem 170 V na prvním stringu), dálkové vypnutí, nebo restart měniče.")
                     await notify_dispatch.notify_new_alerts()
                 start = None
 
