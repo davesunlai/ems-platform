@@ -359,6 +359,35 @@ class SolisAdapter:
         """Rychlé čtení (v1.10.7): jen síť/měnič, stav+fault slova, zátěže — 3 dotazy, pro 1s vzorkování v okně."""
         return await asyncio.to_thread(self._read_fast_sync)
 
+    # --- Surový záznam registrů (v1.15.4, diagnostika pro servis výrobce): jen čtení, funkce 04 ---
+    # sken 4. 12. 2026: odpovídá celý rozsah 33000–33999; kandidáti na napětí zálohy (33137, 33153, 33155, 33157) leží do 33299
+    DUMP_BLOCKS = [(33000, 100), (33100, 100), (33200, 100)]
+
+    async def read_dump(self) -> dict:
+        """{adresa: hodnota u16} pro DUMP_BLOCKS. Blok, který měnič dvakrát po sobě odmítne, se dál nečte."""
+        return await asyncio.to_thread(self._read_dump_sync)
+
+    def _read_dump_sync(self) -> dict:
+        if self._client is None or not getattr(self._client, "connected", False):
+            self._connect_sync()
+        bad = self.__dict__.setdefault("_dump_bad", {})
+        out: dict = {}
+        for start, count in self.DUMP_BLOCKS:
+            if bad.get(start, 0) >= 2:
+                continue
+            try:
+                rr = self._client.read_input_registers(start, count=count, device_id=self.unit)
+                regs = None if rr.isError() else getattr(rr, "registers", None)
+            except Exception:
+                regs = None
+            if not regs or len(regs) < count:
+                bad[start] = bad.get(start, 0) + 1
+                continue
+            bad[start] = 0
+            for i, v in enumerate(regs[:count]):
+                out[start + i] = int(v)
+        return out
+
     def _read_fast_sync(self) -> Reading:
         from .mapping import BLOCKS_FAST, FAULT_REGS, REG_INV_FREQ, STATE_WORD
         cache = self._load(BLOCKS_FAST)

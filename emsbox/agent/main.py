@@ -445,6 +445,12 @@ class Agent:
                 fast = self._fast_devices()
                 if fast:
                     await self.poll_fast(fast)
+                    # v1.15.4: surový záznam registrů do souboru — jen když okno obsahuje značku „raw“ (06:15-07:10,raw)
+                    if time.monotonic() - self._last_raw >= self.RAW_DUMP_S:
+                        for uid in fast:
+                            if uid in self._raw_devices:
+                                self._last_raw = time.monotonic()
+                                await self.raw_dump(uid)
                 # v1.11.1: živé sledování článků BMS — jen když je na serveru otevřené okno (settings.live)
                 live = self._live_devices()
                 if live and time.monotonic() - self._last_live >= float(self.cfg.get("settings", {}).get("live_s", 5)):
@@ -474,17 +480,52 @@ class Agent:
         except Exception:        # image bez tzdata → SEČ (UTC+1); v létě by okno bylo o hodinu posunuté
             from datetime import timedelta
             now = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%H:%M")
+        self._raw_devices = set()
         for d in self.cfg.get("devices", []):
             uid = d.get("device_uid")
             a = self.adapters.get(uid)
             if a is None or not hasattr(a, "read_fast"):
                 continue
+            if "raw" in [x.strip().lower() for x in str((d.get("params") or {}).get("fast_window") or "").split(",")] and hasattr(a, "read_dump"):
+                self._raw_devices.add(uid)
             for w in str((d.get("params") or {}).get("fast_window") or "").split(","):
                 lo, _, hi = w.strip().partition("-")
                 if len(lo) == 5 and len(hi) == 5 and (lo <= now < hi if lo <= hi else (now >= lo or now < hi)):
                     out.append(uid)
                     break
         return out
+
+    RAW_DUMP_S = 1.0
+    RAW_DIR = os.environ.get("EMSBOX_RAW_DIR", "/data")
+    _last_raw = 0.0
+    _raw_devices: set = set()
+
+    async def raw_dump(self, uid: str) -> None:
+        """Jeden řádek surových registrů do /data/raw_<zařízení>_<RRRRMMDD>.csv (středník, čas SEČ). Chyba nic neshodí."""
+        try:
+            a = self.adapters.get(uid)
+            if a is None:
+                return
+            async with self._io_lock:
+                regs = await asyncio.wait_for(a.read_dump(), timeout=90.0)   # dlouhý limit: nesmí se pustit zámek linky, dokud čtení ve vlákně běží
+            if not regs:
+                return
+            try:
+                from zoneinfo import ZoneInfo
+                now = datetime.now(ZoneInfo("Europe/Prague"))
+            except Exception:
+                from datetime import timedelta
+                now = datetime.now(timezone.utc) + timedelta(hours=1)
+            path = os.path.join(self.RAW_DIR, f"raw_{uid}_{now:%Y%m%d}.csv")
+            addrs = [s + i for s, c in a.DUMP_BLOCKS for i in range(c)]
+            new = not os.path.exists(path)
+            with open(path, "a", encoding="utf-8") as f:
+                if new:
+                    f.write("time;" + ";".join(str(x) for x in addrs) + "\n")
+                f.write(now.strftime("%H:%M:%S.") + str(now.microsecond // 100000) + ";"
+                        + ";".join(str(regs[x]) if x in regs else "" for x in addrs) + "\n")
+        except Exception as exc:
+            logger.info("surový záznam %s: %s", uid, exc)
 
     STATE_WATCH_S = 5.0
     _last_state_watch = 0.0

@@ -13,3 +13,4 @@ mobile/node_modules/
 mobile/android/
 mobile/ios/
 mobile/.gradle/
+*.csv
